@@ -1,4 +1,4 @@
-﻿package it.restyle.classeviva
+package it.restyle.classeviva
 
 import android.content.Context
 import android.content.SharedPreferences

@@ -1,4 +1,4 @@
-﻿package it.restyle.classeviva
+package it.restyle.classeviva
 
 import android.app.NotificationChannel
 import android.app.NotificationManager

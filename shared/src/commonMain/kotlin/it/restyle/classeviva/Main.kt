@@ -1,4 +1,4 @@
-﻿package it.restyle.classeviva
+package it.restyle.classeviva
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform

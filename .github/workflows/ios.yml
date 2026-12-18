@@ -1,4 +1,4 @@
-﻿name: Build iPad IPA
+name: Build iPad IPA
 
 on:
   workflow_dispatch:

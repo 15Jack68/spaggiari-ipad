@@ -1,4 +1,4 @@
-﻿package it.restyle.classeviva
+package it.restyle.classeviva
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape

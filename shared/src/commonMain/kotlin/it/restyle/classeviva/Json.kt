@@ -1,4 +1,4 @@
-﻿package it.restyle.classeviva
+package it.restyle.classeviva
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray

@@ -1,4 +1,4 @@
-﻿package it.restyle.classeviva
+package it.restyle.classeviva
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background

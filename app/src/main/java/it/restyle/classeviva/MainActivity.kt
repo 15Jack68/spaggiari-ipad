@@ -1,4 +1,4 @@
-﻿package it.restyle.classeviva
+package it.restyle.classeviva
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity

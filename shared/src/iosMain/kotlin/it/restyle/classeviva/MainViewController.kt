@@ -1,4 +1,4 @@
-﻿package it.restyle.classeviva
+package it.restyle.classeviva
 
 import androidx.compose.runtime.remember
 import androidx.compose.ui.window.ComposeUIViewController
