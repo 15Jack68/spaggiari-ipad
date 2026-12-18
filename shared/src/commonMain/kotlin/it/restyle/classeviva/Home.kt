@@ -1,4 +1,4 @@
-package it.restyle.classeviva
+﻿package it.restyle.classeviva
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -40,9 +40,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 private data class Dash(
     val grades: List<Grade>, val absences: List<Absence>, val periods: List<Period>,

@@ -1,4 +1,4 @@
-package it.restyle.classeviva
+﻿package it.restyle.classeviva
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -20,7 +20,6 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import java.io.IOException
 import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 
@@ -56,7 +55,7 @@ object Background {
      * La prima volta si limita a memorizzare lo stato di partenza (niente raffica di notifiche).
      */
     suspend fun check(ctx: Context) {
-        val store = Store(ctx)
+        val store = androidStore(ctx)
         if (!store.notifEnabled || !ensureSession(store)) return
         val (grades, homework, notices) = coroutineScope {
             val g = async { Api.grades().filter { !it.canceled } }
@@ -118,7 +117,7 @@ object Background {
     }
 
     suspend fun widgetData(ctx: Context): WidgetData? {
-        val store = Store(ctx)
+        val store = androidStore(ctx)
         if (!ensureSession(store)) return null
         val (grades, homework) = coroutineScope {
             val g = async { Api.grades() }
@@ -152,11 +151,11 @@ class WidgetWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
     override suspend fun doWork(): Result = try {
         val d = Background.widgetData(applicationContext)
         if (d != null) {
-            Background.saveWidget(Store(applicationContext), d)
+            Background.saveWidget(androidStore(applicationContext), d)
             WidgetProvider.render(applicationContext)
         }
         Result.success()
-    } catch (e: IOException) {
+    } catch (e: NetworkException) {
         Result.retry()
     } catch (e: Exception) {
         Result.success()
@@ -167,7 +166,7 @@ class CheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
     override suspend fun doWork(): Result = try {
         Background.check(applicationContext)
         Result.success()
-    } catch (e: IOException) {
+    } catch (e: NetworkException) {
         Result.retry()
     } catch (e: Exception) {
         Result.success() // credenziali cambiate o errore del server: riprova al prossimo giro
@@ -203,7 +202,7 @@ class WidgetProvider : AppWidgetProvider() {
             val mgr = AppWidgetManager.getInstance(ctx)
             val ids = mgr.getAppWidgetIds(ComponentName(ctx, WidgetProvider::class.java))
             if (ids.isEmpty()) return
-            val store = Store(ctx)
+            val store = androidStore(ctx)
             val views = build(ctx, Background.loadWidget(store), store.has())
             ids.forEach { mgr.updateAppWidget(it, views) }
         }

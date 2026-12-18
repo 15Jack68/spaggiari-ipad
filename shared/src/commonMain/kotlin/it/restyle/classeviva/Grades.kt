@@ -1,4 +1,4 @@
-package it.restyle.classeviva
+﻿package it.restyle.classeviva
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
@@ -52,7 +52,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import java.util.Locale
 
 /** Chip di filtro nello stile dell'app (selezionato = azzurro tenue, niente viola). */
 @Composable
@@ -73,7 +72,7 @@ fun AppChip(selected: Boolean, label: String, onClick: () -> Unit, modifier: Mod
     )
 }
 
-private fun num(v: Double): String = String.format(Locale.ITALIAN, "%.2f", v).trimEnd('0').trimEnd(',')
+private fun num(v: Double): String = fmt2(v).trimEnd('0').trimEnd(',')
 
 /** Obiettivo di partenza, finché non ne scegli uno tu: il prossimo numero intero sopra la media (almeno 6). */
 private fun defaultTarget(avg: Double?): Double? = when {

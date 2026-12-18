@@ -1,6 +1,5 @@
-package it.restyle.classeviva
+﻿package it.restyle.classeviva
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,7 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -59,7 +57,7 @@ fun LoginScreen(initialError: String?, lastUid: String, onLogin: suspend (String
         ) {
             Spacer(Modifier.height(48.dp))
             Box(Modifier.size(76.dp).clip(RoundedCornerShape(22.dp)).background(Color.White.copy(alpha = 0.18f)), Alignment.Center) {
-                Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.size(96.dp))
+                AppLogo(Modifier.size(96.dp))
             }
             Spacer(Modifier.height(18.dp))
             Text("Ciao!", style = MaterialTheme.typography.headlineLarge, color = Color.White)
@@ -106,10 +104,10 @@ fun LoginScreen(initialError: String?, lastUid: String, onLogin: suspend (String
                                 onLogin(uid.trim(), pass, keep)
                             } catch (e: ApiException) {
                                 error = if (e.code == 422) "Codice utente o password errati" else e.message
-                            } catch (e: java.io.IOException) {
+                            } catch (e: NetworkException) {
                                 error = "Connessione non riuscita"
                             } catch (e: Exception) {
-                                error = "Risposta inattesa dal server (${e.javaClass.simpleName})"
+                                error = "Risposta inattesa dal server (${e::class.simpleName})"
                             }
                             busy = false
                         }

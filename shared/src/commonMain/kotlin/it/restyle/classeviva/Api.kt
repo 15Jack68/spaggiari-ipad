@@ -1,80 +1,101 @@
+﻿@file:OptIn(kotlin.time.ExperimentalTime::class)
+
 package it.restyle.classeviva
 
-import android.content.Context
-import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.request.header
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.contentType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-
-private fun JSONObject.str(k: String): String = if (isNull(k)) "" else optString(k)
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 class ApiException(val code: Int, message: String) : Exception(message)
+
+/** Rete non raggiungibile, timeout o risposta illeggibile (sostituisce java.io.IOException nel codice comune). */
+class NetworkException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 class Session(val token: String, val ident: String, val name: String) {
     /** ident arriva come "S1234567X": l'id numerico dello studente sono le sole cifre. */
     val studentId: String get() = ident.filter { it.isDigit() }
 }
 
-/** Credenziali salvate in modo cifrato (Keystore). */
-class Store(context: Context) {
-    private val prefs: SharedPreferences = EncryptedSharedPreferences.create(
-        context,
-        "creds",
-        MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-    )
+/** Archivio chiave/valore di una piattaforma (preferenze cifrate o Keychain, preferenze normali). */
+interface Kv {
+    fun getString(k: String): String?
+    fun putString(k: String, v: String)
+    fun getStringSet(k: String): Set<String>?
+    fun putStringSet(k: String, v: Set<String>)
+    fun getBoolean(k: String, def: Boolean): Boolean
+    fun putBoolean(k: String, v: Boolean)
+    fun remove(k: String)
+    fun clear()
+}
+
+/**
+ * Credenziali (archivio [secure], cifrato) e preferenze locali ([plain]).
+ * Le chiavi sono le stesse della versione solo-Android, così gli accessi già salvati restano validi.
+ */
+class Store(private val secure: Kv, private val plain: Kv) {
     var uid: String
-        get() = prefs.getString("uid", "") ?: ""
-        set(v) = prefs.edit().putString("uid", v).apply()
+        get() = secure.getString("uid") ?: ""
+        set(v) = secure.putString("uid", v)
     var pass: String
-        get() = prefs.getString("pass", "") ?: ""
-        set(v) = prefs.edit().putString("pass", v).apply()
+        get() = secure.getString("pass") ?: ""
+        set(v) = secure.putString("pass", v)
 
     fun has() = uid.isNotBlank() && pass.isNotBlank()
-    fun clear() = prefs.edit().clear().apply()
+    fun clear() = secure.clear()
 
     // Compiti segnati come "fatti" a mano: promemoria solo locale, non va sul registro. Non sensibile, niente cifratura.
     // Ogni voce è "id=1" (fatto) o "id=0" (da fare) e vince sul valore del registro.
-    private val plain: SharedPreferences = context.getSharedPreferences("local", Context.MODE_PRIVATE)
     fun doneOverrides(): Map<Long, Boolean> =
-        (plain.getStringSet("done", emptySet()) ?: emptySet()).mapNotNull {
+        (plain.getStringSet("done") ?: emptySet()).mapNotNull {
             val p = it.split("=")
             p.getOrNull(0)?.toLongOrNull()?.let { id -> id to (p.getOrNull(1) == "1") }
         }.toMap()
 
     /** Ultimi dati mostrati dal widget (prima riga: media, poi un compito per riga). */
     var widgetCache: String
-        get() = plain.getString("widget", "") ?: ""
-        set(v) = plain.edit().putString("widget", v).apply()
+        get() = plain.getString("widget") ?: ""
+        set(v) = plain.putString("widget", v)
 
     /** Notifiche di novità attive (controllo in background). */
     var notifEnabled: Boolean
         get() = plain.getBoolean("notif", false)
-        set(v) = plain.edit().putBoolean("notif", v).apply()
+        set(v) = plain.putBoolean("notif", v)
 
     /** Ultimo elenco visto per tipo ("g" voti, "h" compiti, "n" circolari); null = mai salvato. */
-    fun seen(kind: String): Set<String>? = plain.getStringSet("seen_$kind", null)
-    fun setSeen(kind: String, keys: Set<String>) = plain.edit().putStringSet("seen_$kind", keys).apply()
-    fun forgetSeen() = plain.edit().remove("seen_g").remove("seen_h").remove("seen_n").remove("widget").putBoolean("notif", false).apply()
+    fun seen(kind: String): Set<String>? = plain.getStringSet("seen_$kind")
+    fun setSeen(kind: String, keys: Set<String>) = plain.putStringSet("seen_$kind", keys)
+    fun forgetSeen() {
+        plain.remove("seen_g"); plain.remove("seen_h"); plain.remove("seen_n"); plain.remove("widget")
+        plain.putBoolean("notif", false)
+    }
 
     /** Tema dell'app: "system" (come il telefono), "light" o "dark". */
     var themeMode: String
-        get() = plain.getString("theme", "system") ?: "system"
-        set(v) = plain.edit().putString("theme", v).apply()
+        get() = plain.getString("theme") ?: "system"
+        set(v) = plain.putString("theme", v)
 
     /** Voto obiettivo scelto per ogni materia (chiave: subjectId). */
     fun targets(): Map<Int, Double> =
-        (plain.getStringSet("targets", emptySet()) ?: emptySet()).mapNotNull {
+        (plain.getStringSet("targets") ?: emptySet()).mapNotNull {
             val p = it.split("=")
             val id = p.getOrNull(0)?.toIntOrNull()
             val v = p.getOrNull(1)?.toDoubleOrNull()
@@ -84,64 +105,84 @@ class Store(context: Context) {
     fun setTarget(subjectId: Int, value: Double) {
         val m = targets().toMutableMap()
         m[subjectId] = value
-        plain.edit().putStringSet("targets", m.map { "${it.key}=${it.value}" }.toSet()).apply()
+        plain.putStringSet("targets", m.map { "${it.key}=${it.value}" }.toSet())
     }
 
     fun setDone(id: Long, done: Boolean) {
         val m = doneOverrides().toMutableMap()
         m[id] = done
-        plain.edit().putStringSet("done", m.map { "${it.key}=${if (it.value) 1 else 0}" }.toSet()).apply()
+        plain.putStringSet("done", m.map { "${it.key}=${if (it.value) 1 else 0}" }.toSet())
     }
 }
+
+/** Funzioni diverse per ogni piattaforma: client HTTP, ora attuale. */
+expect fun createHttpClient(): HttpClient
 
 object Api {
     private const val BASE = "https://web.spaggiari.eu/rest/v1"
     private const val DEV_KEY = "Tg1NWEwNGIgIC0K"
     private const val USER_AGENT = "CVVS/std/4.1.7 Android/10"
 
-    @Volatile
     var session: Session? = null
     private var uid = ""
     private var pass = ""
 
-    private val ymd = DateTimeFormatter.ofPattern("yyyyMMdd")
-    fun fmt(d: LocalDate): String = d.format(ymd)
-
-    private fun request(method: String, path: String, body: String?, token: String?): String {
-        val c = URL(BASE + path).openConnection() as HttpURLConnection
-        try {
-            c.requestMethod = method
-            c.connectTimeout = 15000
-            c.readTimeout = 20000
-            c.setRequestProperty("User-Agent", USER_AGENT)
-            c.setRequestProperty("Z-Dev-ApiKey", DEV_KEY)
-            c.setRequestProperty("Content-Type", "application/json")
-            if (token != null) c.setRequestProperty("Z-Auth-Token", token)
-            if (body != null) {
-                c.doOutput = true
-                c.outputStream.use { it.write(body.toByteArray()) }
+    private val client: HttpClient by lazy {
+        createHttpClient().config {
+            install(HttpTimeout) {
+                connectTimeoutMillis = 15_000
+                socketTimeoutMillis = 20_000
+                requestTimeoutMillis = 30_000
             }
-            val code = c.responseCode
-            val text = (if (code in 200..299) c.inputStream else c.errorStream)
-                ?.bufferedReader()?.use { it.readText() } ?: ""
-            if (code !in 200..299) {
-                val info = runCatching { JSONObject(text).optString("info") }.getOrDefault("")
-                throw ApiException(code, info.ifBlank { "Errore HTTP $code" })
-            }
-            // diagnostica: solo metodo, percorso (senza id studente) e chiavi JSON. Mai token/password/corpo.
-            if (BuildConfig.DEBUG) {
-                val keys = runCatching { JSONObject(text).keys().asSequence().toList() }.getOrDefault(emptyList())
-                android.util.Log.d("CV", "$method ${path.replace(Regex("/students/\\d+"), "/students/#")} -> $code keys=$keys")
-            }
-            return text
-        } finally {
-            c.disconnect()
+            expectSuccess = false
         }
     }
 
+    fun fmt(d: LocalDate): String = d.toString().replace("-", "")
+
+    private suspend fun request(method: String, path: String, body: String?, token: String?): String {
+        val code: Int
+        val text: String
+        try {
+            val r = client.request(BASE + path) {
+                this.method = HttpMethod.parse(method)
+                header(HttpHeaders.UserAgent, USER_AGENT)
+                header("Z-Dev-ApiKey", DEV_KEY)
+                contentType(ContentType.Application.Json)
+                if (token != null) header("Z-Auth-Token", token)
+                if (body != null) setBody(body)
+            }
+            code = r.status.value
+            text = r.bodyAsText()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw NetworkException(e.message ?: "Nessuna connessione", e)
+        }
+        if (code !in 200..299) {
+            val info = runCatching { parseObj(text).optString("info") }.getOrDefault("")
+            throw ApiException(code, info.ifBlank { "Errore HTTP $code" })
+        }
+        return text
+    }
+
     suspend fun login(user: String, password: String): Session = withContext(Dispatchers.IO) {
-        val body = JSONObject().put("ident", JSONObject.NULL).put("pass", password).put("uid", user).toString()
-        val j = JSONObject(request("POST", "/auth/login", body, null))
+        val body = buildJsonObject {
+            put("ident", JsonNull)
+            put("pass", password)
+            put("uid", user)
+        }.toString()
+        val j = try {
+            parseObj(request("POST", "/auth/login", body, null))
+        } catch (e: ApiException) {
+            throw e
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: NetworkException) {
+            throw e
+        } catch (e: Exception) {
+            throw NetworkException("Risposta non valida", e)
+        }
         val s = Session(
             token = j.getString("token"),
             ident = j.getString("ident"),
@@ -163,15 +204,15 @@ object Api {
     }
 
     /** GET autenticata. Se il token è scaduto rifà il login e riprova una volta. */
-    private suspend fun get(path: String, method: String = "GET", body: String? = null): JSONObject = withContext(Dispatchers.IO) {
+    private suspend fun get(path: String, method: String = "GET", body: String? = null): JsonObject = withContext(Dispatchers.IO) {
         val s = session ?: throw ApiException(401, "Non hai effettuato l'accesso")
         val full = "/students/${s.studentId}$path"
         try {
-            JSONObject(request(method, full, body, s.token))
+            parseObj(request(method, full, body, s.token))
         } catch (e: ApiException) {
             if ((e.code == 401 || e.code == 403) && uid.isNotBlank()) {
                 val n = login(uid, pass)
-                JSONObject(request(method, "/students/${n.studentId}$path", body, n.token))
+                parseObj(request(method, "/students/${n.studentId}$path", body, n.token))
             } else throw e
         }
     }
@@ -251,8 +292,8 @@ object Api {
     private var yearCache: Pair<Long, List<AgendaEvent>>? = null
 
     suspend fun agendaYear(): List<AgendaEvent> {
-        yearCache?.let { (t, list) -> if (System.currentTimeMillis() - t < 60_000) return list }
-        return loadAgendaYear().also { yearCache = System.currentTimeMillis() to it }
+        yearCache?.let { (t, list) -> if (kotlin.time.Clock.System.now().toEpochMilliseconds() - t < 60_000) return list }
+        return loadAgendaYear().also { yearCache = kotlin.time.Clock.System.now().toEpochMilliseconds() to it }
     }
 
     private suspend fun loadAgendaYear(): List<AgendaEvent> = coroutineScope {
@@ -399,7 +440,7 @@ fun adviceFor(list: List<Grade>): Advice? {
             x > 10 -> Advice("$intro: con un solo voto non basta, servono più voti buoni.", 1)
             else -> {
                 val r = kotlin.math.ceil(x * 4) / 4 // al quarto di voto
-                val txt = String.format(java.util.Locale.ITALIAN, "%.2f", r).trimEnd('0').trimEnd(',')
+                val txt = fmt2(r).trimEnd('0').trimEnd(',')
                 Advice("$intro: ti serve almeno $txt al prossimo voto.", if (target <= 6) 1 else 2)
             }
         }
@@ -448,3 +489,5 @@ data class AgendaEvent(
 data class Absence(val code: String, val date: String, val hour: Int?, val justified: Boolean, val reason: String)
 
 data class Lesson(val date: String, val hour: Int, val subject: String, val topic: String, val teacher: String)
+
+

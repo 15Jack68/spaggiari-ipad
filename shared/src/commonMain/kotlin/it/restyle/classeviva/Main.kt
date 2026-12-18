@@ -1,6 +1,5 @@
-package it.restyle.classeviva
+﻿package it.restyle.classeviva
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.animateColorAsState
@@ -78,8 +77,8 @@ fun MainScreen(session: Session, store: Store, onLogout: () -> Unit) {
     // sotto-pagina: "Timeline"/"Lezioni" (Agenda) oppure "Bacheca"/"Assenze"/"Lezioni" (Altro)
     var sub by remember { mutableStateOf<String?>(null) }
     // giorno scelto nell'Agenda: resta anche se apri "Vedi tutti" e torni indietro
-    var agendaDay by remember { mutableStateOf(java.time.LocalDate.now()) }
-    BackHandler(enabled = sub != null) { sub = null }
+    var agendaDay by remember { mutableStateOf(LocalDate.now()) }
+    PlatformBackHandler(enabled = sub != null) { sub = null }
     val go: (Int, String?) -> Unit = { t, s -> tab = t; sub = s }
     val cs = MaterialTheme.colorScheme
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()

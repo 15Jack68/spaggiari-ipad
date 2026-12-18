@@ -1,4 +1,4 @@
-package it.restyle.classeviva
+﻿package it.restyle.classeviva
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -48,9 +48,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 // ---------- formattazione ----------
 
@@ -58,7 +55,7 @@ private val dayFmt = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ITALIAN)
 fun niceDate(iso: String): String =
     runCatching { LocalDate.parse(iso.take(10)).format(dayFmt) }.getOrDefault(iso)
 
-fun fmtAvg(v: Double?): String = v?.let { String.format(Locale.ITALIAN, "%.2f", it) } ?: "—"
+fun fmtAvg(v: Double?): String = v?.let { fmt2(it) } ?: "—"
 
 private val small = setOf("e", "ed", "di", "del", "della", "dello", "dell", "dei", "delle", "da", "a", "al", "alla", "in", "con", "per")
 fun titleCase(s: String): String = s.lowercase().trim().split(Regex("\\s+")).mapIndexed { i, w ->
@@ -237,7 +234,7 @@ fun ThemeToggleButton() {
                 // è scuro: mostra il sole (tocca per passare al chiaro)
                 drawCircle(tint, r * 0.42f, c)
                 for (i in 0 until 8) {
-                    val a = Math.toRadians(i * 45.0)
+                    val a = (i * 45.0 * kotlin.math.PI / 180.0)
                     val dx = kotlin.math.cos(a).toFloat(); val dy = kotlin.math.sin(a).toFloat()
                     drawLine(tint, Offset(c.x + dx * r * 0.68f, c.y + dy * r * 0.68f), Offset(c.x + dx * r * 0.95f, c.y + dy * r * 0.95f), 2.dp.toPx(), StrokeCap.Round)
                 }
@@ -271,10 +268,10 @@ fun <T> Loader(key: Any = Unit, load: suspend () -> T, content: @Composable (T) 
             data = fresh
         } catch (e: ApiException) {
             if (data == null) error = e.message
-        } catch (e: java.io.IOException) {
+        } catch (e: NetworkException) {
             if (data == null) error = "Connessione non riuscita"
         } catch (e: Exception) {
-            if (data == null) error = "Risposta inattesa (${e.javaClass.simpleName})"
+            if (data == null) error = "Risposta inattesa (${e::class.simpleName})"
         }
         refreshing = false
     }
@@ -306,3 +303,20 @@ object LoaderCache {
 fun tint(c: Color, alpha: Float = 0.14f) = c.copy(alpha = alpha)
 
 val pill: RoundedCornerShape = RoundedCornerShape(50)
+
+/** Logo dell'app (la pagina con le tre righe), disegnato in codice così vale su Android e iPad. */
+@Composable
+fun AppLogo(modifier: Modifier = Modifier) {
+    androidx.compose.foundation.Canvas(modifier) {
+        val s = size.width / 108f
+        fun r(x: Float, y: Float, w: Float, h: Float, c: Color, rad: Float = 0f) = drawRoundRect(
+            color = c, topLeft = androidx.compose.ui.geometry.Offset(x * s, y * s),
+            size = androidx.compose.ui.geometry.Size(w * s, h * s),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(rad * s, rad * s),
+        )
+        r(34f, 30f, 40f, 48f, Color.White, 6f)
+        r(42f, 42f, 24f, 4f, Color(0xFF007AFF))
+        r(42f, 52f, 24f, 4f, Color(0xFF007AFF))
+        r(42f, 62f, 14f, 4f, Color(0xFF34C759))
+    }
+}

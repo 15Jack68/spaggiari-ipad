@@ -1,4 +1,4 @@
-package it.restyle.classeviva
+﻿package it.restyle.classeviva
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -42,7 +42,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import java.time.LocalDate
 
 // ---------- Altro ----------
 
@@ -60,17 +59,9 @@ private fun MenuRow(icon: ImageVector, title: String, color: Color, badge: Int =
 @Composable
 fun MoreScreen(session: Session, store: Store, onOpen: (String) -> Unit, onLogout: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val platform = LocalPlatform.current
     var confirm by remember { mutableStateOf(false) }
     var notif by remember { mutableStateOf(store.notifEnabled) }
-    fun enable(on: Boolean) {
-        notif = on; store.notifEnabled = on
-        if (on) Background.schedule(ctx) else Background.cancel(ctx)
-    }
-    // dal 13 in su serve il permesso per mostrare le notifiche
-    val askPermission = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
-    ) { granted -> enable(granted) }
     Screen(title = "Altro") {
         LazyColumn(contentPadding = listPad(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
@@ -94,11 +85,11 @@ fun MoreScreen(session: Session, store: Store, onOpen: (String) -> Unit, onLogou
                     MenuRow(Icons.AutoMirrored.Rounded.List, "Lezioni", Color(0xFF30B0C7)) { onOpen("Lezioni") }
                 }
             }
-            item {
+            if (platform.supportsNotifications) item {
                 AppCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Notifiche", style = MaterialTheme.typography.titleMedium)
+                            Text("Notifiche",style = MaterialTheme.typography.titleMedium)
                             Text(
                                 "Ti avviso quando arrivano nuovi voti, compiti o circolari (controllo ogni 30 minuti circa).",
                                 style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
@@ -106,12 +97,10 @@ fun MoreScreen(session: Session, store: Store, onOpen: (String) -> Unit, onLogou
                         }
                         Spacer(Modifier.width(12.dp))
                         Switch(notif, { on ->
-                            if (!on) enable(false)
-                            else if (android.os.Build.VERSION.SDK_INT >= 33 &&
-                                androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.POST_NOTIFICATIONS) !=
-                                android.content.pm.PackageManager.PERMISSION_GRANTED
-                            ) askPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                            else enable(true)
+                            if (!on) {
+                                platform.disableNotifications()
+                                notif = false; store.notifEnabled = false
+                            } else platform.enableNotifications { ok -> notif = ok; store.notifEnabled = ok }
                         })
                     }
                 }
@@ -137,7 +126,7 @@ fun MoreScreen(session: Session, store: Store, onOpen: (String) -> Unit, onLogou
         confirmButton = {
             TextButton({
                 confirm = false
-                Background.cancel(ctx); store.forgetSeen()
+                platform.disableNotifications(); store.forgetSeen()
                 onLogout()
             }) { Text("Esci", color = cs.error) }
         },
@@ -151,7 +140,7 @@ fun MoreScreen(session: Session, store: Store, onOpen: (String) -> Unit, onLogou
 fun NoticesScreen(onBack: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     var opened by remember { mutableStateOf<Notice?>(null) }
-    androidx.activity.compose.BackHandler(enabled = opened != null) { opened = null }
+    PlatformBackHandler(enabled = opened != null) { opened = null }
     opened?.let { n -> return NoticeDetailScreen(n) { opened = null } }
     Screen(title = "Bacheca", onBack = onBack) {
         Loader(load = { Api.notices() }) { list ->
@@ -173,7 +162,7 @@ fun NoticesScreen(onBack: () -> Unit) {
                                     Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Pill(if (n.read) "Letto" else "Da leggere", if (n.read) Green else Orange)
                                         Text(
-                                            runCatching { LocalDate.parse(n.date.take(10)).let { "%02d/%02d".format(it.dayOfMonth, it.monthValue) } }.getOrDefault(""),
+                                            runCatching { LocalDate.parse(n.date.take(10)).let { "${pad2(it.dayOfMonth)}/${pad2(it.monthValue)}" } }.getOrDefault(""),
                                             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                                         )
                                         if (n.category.isNotBlank()) Text(n.category, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
@@ -200,7 +189,7 @@ private fun NoticeDetailScreen(n: Notice, onBack: () -> Unit) {
                         Text(n.title, style = MaterialTheme.typography.titleMedium)
                         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                runCatching { LocalDate.parse(n.date.take(10)).let { "%02d/%02d/%d".format(it.dayOfMonth, it.monthValue, it.year) } }.getOrDefault(""),
+                                runCatching { LocalDate.parse(n.date.take(10)).let { "${pad2(it.dayOfMonth)}/${pad2(it.monthValue)}/${it.year}" } }.getOrDefault(""),
                                 style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                             )
                             if (n.category.isNotBlank()) Text(n.category, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)

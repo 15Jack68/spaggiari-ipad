@@ -1,4 +1,4 @@
-package it.restyle.classeviva
+﻿package it.restyle.classeviva
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -55,9 +55,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -69,8 +66,6 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
-import java.time.Instant
-import java.time.ZoneOffset
 
 private sealed interface Item {
     data class Month(val key: String, val label: String) : Item
@@ -114,7 +109,7 @@ private fun monthLabel(d: LocalDate): String =
 /** Più recente in alto, come nell'app originale. */
 private fun buildItems(events: List<AgendaEvent>): List<Item> {
     val out = mutableListOf<Item>()
-    val byDay = events.groupBy { it.day }.toSortedMap(compareByDescending { it })
+    val byDay = events.groupBy { it.day }.toList().sortedByDescending { it.first }.toMap()
     var curMonth = ""
     for ((day, list) in byDay) {
         val d = runCatching { LocalDate.parse(day) }.getOrNull() ?: continue
@@ -339,12 +334,12 @@ fun AgendaScreen(day: LocalDate, onDay: (LocalDate) -> Unit, onFull: () -> Unit,
     }
     if (picker) {
         // il selettore lavora in UTC: si converte in UTC in entrambe le direzioni
-        val st = rememberDatePickerState(initialSelectedDateMillis = day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+        val st = rememberDatePickerState(initialSelectedDateMillis = day.toEpochMilli())
         DatePickerDialog(
             onDismissRequest = { picker = false },
             confirmButton = {
                 TextButton({
-                    st.selectedDateMillis?.let { onDay(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) }
+                    st.selectedDateMillis?.let { onDay(LocalDate.ofEpochMilli(it)) }
                     picker = false
                 }) { Text("OK") }
             },
@@ -357,7 +352,7 @@ private data class LessonBlock(val subject: String, val topic: String, val teach
 
 private val PAGER_EPOCH: LocalDate = LocalDate.of(2020, 1, 1)
 private const val PAGER_PAGES = 365 * 14
-private fun pageOf(d: LocalDate): Int = java.time.temporal.ChronoUnit.DAYS.between(PAGER_EPOCH, d).toInt().coerceIn(0, PAGER_PAGES - 1)
+private fun pageOf(d: LocalDate): Int = daysBetween(PAGER_EPOCH, d).toInt().coerceIn(0, PAGER_PAGES - 1)
 
 @Composable
 private fun DayView(events: List<AgendaEvent>, day: LocalDate, onDay: (LocalDate) -> Unit, onFull: () -> Unit, onLessons: () -> Unit) {
