@@ -1,0 +1,59 @@
+﻿name: Build iPad IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # 1) Solo Kotlin: costruisce il framework statico per iPad/iPhone (arm64).
+      - name: Link Kotlin framework
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :shared:linkReleaseFrameworkIosArm64 --no-daemon --stacktrace
+
+      # 2) Genera il progetto Xcode e compila senza firma.
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: iosApp
+        run: xcodegen generate
+
+      - name: Build app (unsigned)
+        working-directory: iosApp
+        run: |
+          xcodebuild -project SpaggiariIPad.xcodeproj -scheme SpaggiariIPad \
+            -sdk iphoneos -configuration Release \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+
+      # 3) Impacchetta come .ipa non firmato (lo firma Sideloadly all'installazione).
+      - name: Package IPA
+        working-directory: iosApp
+        run: |
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          echo "App: $APP"
+          rm -rf Payload && mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qry SpaggiariIPad.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SpaggiariIPad-ipa
+          path: iosApp/SpaggiariIPad.ipa
+          if-no-files-found: error
